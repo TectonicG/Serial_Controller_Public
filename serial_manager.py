@@ -195,6 +195,8 @@ class SerialManager(QObject):
         self.serial_controller = None
         #Controls if a timestamp is added to the serial display box
         self.add_serial_data_timestamp = False
+        #Flag to enable serial data to be showed
+        self.show_incoming_data_flag = True
         #Setup the actual layout for this class
         self.setup_layout()
         self.set_connection_button_state()
@@ -245,6 +247,12 @@ class SerialManager(QObject):
         jump_to_bottom_button = QPushButton("Autoscroll")
         jump_to_bottom_button.clicked.connect(self.jump_to_bottom_of_serial_viewer)
         incoming_serial_terminal_option_buttons_layout.addWidget(jump_to_bottom_button)
+
+        #Add a show button to the incoming serial data display box
+        self.show_serial_data_button = QPushButton("Hide Data")
+        self.show_serial_data_button.clicked.connect(self.toggle_show_incoming_serial_data)
+        incoming_serial_terminal_option_buttons_layout.addWidget(self.show_serial_data_button)
+
     #End RX
     #Start TX
         #Place to echo the command being sent
@@ -339,8 +347,16 @@ class SerialManager(QObject):
         else:
             self.timestamp_button.setText("Enable Timestamp")
 
+    def toggle_show_incoming_serial_data(self):
+        self.show_incoming_data_flag = not self.show_incoming_data_flag
+        if self.show_incoming_data_flag:
+            self.show_serial_data_button.setText("Hide Data")
+        else:
+            self.show_serial_data_button.setText("Show Data")
 
     def update_incoming_serial_data_display(self, data:str):
+        if not self.show_incoming_data_flag:
+            return
         timestamp = ""
         if(self.add_serial_data_timestamp):
                 timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3] + " -> "
