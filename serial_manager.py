@@ -145,7 +145,7 @@ class SerialReader(QObject):
                     #Returns nothing if there is a timeout
                     raw = self.serial_connection.readline()
                     if raw:
-                        #Read until a newline, decode the raw bytes, and strip nelines, returns and whitespace
+                        #Read until a newline, decode the raw bytes, and strip newlines, returns and whitespace
                         line = raw.decode(errors="replace").strip()
                         #Send the data out
                         self.data_received.emit(line)
@@ -183,6 +183,8 @@ class RefreshingComboBox(QComboBox):
 
 class SerialManager(QObject):
     data_received = pyqtSignal(str)
+    data_sent = pyqtSignal(str)
+    connected = pyqtSignal()
     finished = pyqtSignal()
     def __init__(self, layout, parent=None):
         #Have to init the QObject I created and register signals and slots with QT
@@ -258,6 +260,7 @@ class SerialManager(QObject):
         #Place to echo the command being sent
         self.outgoing_echo_box = QPlainTextEdit()
         self.outgoing_echo_box.setReadOnly(True)
+        self.data_sent.connect(self.update_outgoing_message_box)
         #Place to input serial data to be sent
         self.outgoing_serial_message = QLineEdit()
         self.outgoing_serial_message.setPlaceholderText("Enter Serial Message")
@@ -274,7 +277,7 @@ class SerialManager(QObject):
         outgoing_serial_controls_layout.addWidget(self.line_ending_control)
         #Add a send button
         self.send_message_button = QPushButton("Send Message")
-        self.send_message_button.clicked.connect(self.send_outgoing_message)
+        self.send_message_button.clicked.connect(self.send_outgoing_message_from_textbox)
         outgoing_serial_controls_layout.addWidget(self.send_message_button)
         #Add controls layout
         outgoing_serial_communications_control_stack.addLayout(outgoing_serial_controls_layout)
@@ -298,32 +301,35 @@ class SerialManager(QObject):
         # Turn control characters into escaped sequences: "\n" -> "\\n", "\r" -> "\\r", etc.
         return s.encode("unicode_escape").decode("ascii")
 
-
-    def send_outgoing_message(self):
+    def send_serial_message(self, text):
         if not (self.serial_controller and self.is_serial_connected()):
-            return
-
-        text = self.outgoing_serial_message.text()
-        if not text:
-            return
+            return False
+        # send real bytes
+        self.serial_controller.serial_writer.queue_write(text)
 
         timestamp = ""
         if(self.add_serial_data_timestamp):
                 timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3] + " -> "
 
+        self.data_sent.emit(timestamp + text)
+        return True
+
+    def send_outgoing_message_from_textbox(self):
+
+        text = self.outgoing_serial_message.text()
+        if not text:
+            return False
+        
         eol = self.line_ending_control.currentData() or ""
         payload = text + eol
-
-        # send real bytes
-        self.serial_controller.serial_writer.queue_write(payload)
-
-        # echo with visible EOL
-        rvisible_line_ending = self.visible(eol)
-        self.outgoing_echo_box.appendPlainText(timestamp + text + rvisible_line_ending)
+        
+        return self.send_serial_message(payload)  
+    
+    def update_outgoing_message_box(self, text):
+        self.outgoing_echo_box.appendPlainText(text)
 
         self.outgoing_serial_message.setFocus()
 
-    
     def setup_line_endings_combo_box(self, combo_box):
         supported_line_endings = [
             ("None", ""),
@@ -389,6 +395,7 @@ class SerialManager(QObject):
             try:
                 self.serial_connection = serial.Serial(com_port, baud, timeout=0.1, write_timeout=0.2)
                 print(f"Connection to {com_port} sucessful")
+                self.connected.emit()
                 self.set_connection_button_state()
 
                 self.serial_controller = SerialController(self.serial_connection)
@@ -420,6 +427,7 @@ class SerialManager(QObject):
         try:
             if self.is_serial_connected():
                     self.serial_connection.close()
+                    self.finished.emit()
                     print("Serial Connection Closed")
         except serial.SerialException as e:
             print(f"Error closing port: {e}")
@@ -438,6 +446,7 @@ class SerialManager(QObject):
                 print(f"Error closing port {e}")
         self.serial_controller = None
         self.set_connection_button_state()
+        self.finished.emit()
 
     #Sets the conneciton button state and function based on the serial connection state
     def set_connection_button_state(self):
